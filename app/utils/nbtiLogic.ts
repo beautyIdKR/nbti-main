@@ -3,6 +3,17 @@
 export type Measurement = { w: number; h: number };
 export type MeasurementWithCurvature = { w: number; h: number; curvature?: number };
 
+export type NailRecommendation = {
+  name: string;
+  img: string;
+  /**
+   * 추천 네일 클릭 시 이동할 링크(상품 상세 등)
+   * - 외부 URL(https://...) 또는 내부 경로(/product/...) 모두 가능
+   * - 값이 없으면 링크 없이 이미지/텍스트만 표시
+   */
+  href?: string;
+};
+
 export interface Step1ResultType {
   id: string;
   name: string;
@@ -12,7 +23,7 @@ export interface Step1ResultType {
   mainImg: string;
   shapeImg: string;
   resultImg: string;
-  matchNails: { name: string; img: string }[];
+  matchNails: NailRecommendation[];
   isEmotional: boolean | 'balance';
   isSlim: boolean;
   colors: {
@@ -39,7 +50,7 @@ export interface Step2ResultType {
     gloss: number;       // 에너지 발산력 (%)
   };
   mainImg: string;
-  matchNails: { name: string; img: string }[];
+  matchNails: NailRecommendation[];
   colors: {
     bg: string;
     text: string;
@@ -62,8 +73,8 @@ export function analyzeStep1(measurements: Record<string, Measurement>): Step1Re
   const ratioStr = ratio2D4D.toFixed(4);
 
   let tendency: 'emotional' | 'instinct' | 'balance' = 'balance';
-  if (ratio2D4D > 1.02) tendency = 'emotional';
-  else if (ratio2D4D < 0.98) tendency = 'instinct';
+  if (ratio2D4D > 1.045) tendency = 'emotional';
+  else if (ratio2D4D < 0.965) tendency = 'instinct';
 
   const indexRatio = index.w > 0 ? index.h / index.w : 0;
   const ringRatio = ring.w > 0 ? ring.h / ring.w : 0;
@@ -126,18 +137,17 @@ export function analyzeStep2(measurements: Record<string, MeasurementWithCurvatu
   //   1.0 = 완전 평평, 클수록 곡률 높음 (일반적으로 1.0 ~ 1.2+ 범위)
   //
   // D-A (Iron/뚝심있는 승부사): 곡률 높음 → "상"
-  //   하나라도 1.10 이상 or 편차 0.03 이상
+  //   하나라도 1.193 이상 or 편차 0.095 이상
   // D-C (Glass/투명한 감성의 아티스트): 곡률 낮음 → "하"
-  //   평균 1.03 미만 & 편차 작음
+  //   평균 1.155 미만 & 편차 작음
   // D-B (Balance/유연한 지성의 마에스트로): 나머지 → "중"
-
   let resultId = 'D-B'; // 기본: Balance (중)
-
-  if (maxCurvature >= 1.30 || stdDev >= 0.3) {
+  if (maxCurvature >= 1.193 || stdDev >= 0.095) {
     resultId = 'D-A'; // Iron (상)
-  } else if (avgCurvature < 1.4 && stdDev < 0.3) {
+  } else if (avgCurvature < 1.155 && stdDev < 0.062) {
     resultId = 'D-C'; // Glass (하)
   }
+
 
   return {
     ...DB_STEP2[resultId],
@@ -159,8 +169,8 @@ const DB_STEP1: Record<string, Step1ResultType> = {
     shapeImg: '/images/nbti/P1_shape.png',
     resultImg: '/images/nbti/P1_result.jpeg',
     matchNails: [
-      { name: '코지로지', img: '/images/nbti/nail_P1_1.png' },
-      { name: '드리밍퍼플', img: '/images/nbti/nail_P1_2.png' },
+      { name: '코지로지', img: '/images/nbti/nail_P1_1.png', href: 'https://inail.kr/product/detail.html?product_no=847&cate_no=221&display_group=1' },
+      { name: '드리밍퍼플', img: '/images/nbti/nail_P1_2.png', href: 'https://inail.kr/product/detail.html?product_no=852&cate_no=221&display_group=1' },
     ],
     isEmotional: true,
     isSlim: true,
@@ -177,8 +187,8 @@ const DB_STEP1: Record<string, Step1ResultType> = {
     shapeImg: '/images/nbti/P2_shape.png',
     resultImg: '/images/nbti/P2_result.jpeg',
     matchNails: [
-      { name: '프로스트블루', img: '/images/nbti/nail_P2_1.png' },
-      { name: '소프트마그넷', img: '/images/nbti/nail_P2_2.png' },
+      { name: '프로스트블루', img: '/images/nbti/nail_P2_1.png', href: 'https://inail.kr/product/detail.html?product_no=862&cate_no=221&display_group=1' },
+      { name: '소프트마그넷', img: '/images/nbti/nail_P2_2.png', href: 'https://inail.kr/product/detail.html?product_no=856&cate_no=221&display_group=1' },
     ],
     isEmotional: true,
     isSlim: false,
@@ -195,8 +205,8 @@ const DB_STEP1: Record<string, Step1ResultType> = {
     shapeImg: '/images/nbti/P3_shape.png',
     resultImg: '/images/nbti/P3_result.jpeg',
     matchNails: [
-      { name: '모브니트', img: '/images/nbti/nail_P3_1.png' },
-      { name: '플럼스타', img: '/images/nbti/nail_P3_2.png' },
+      { name: '모브니트', img: '/images/nbti/nail_P3_1.png', href: 'https://inail.kr/product/detail.html?product_no=864&cate_no=221&display_group=1' },
+      { name: '플럼스타', img: '/images/nbti/nail_P3_2.png', href: 'https://inail.kr/product/detail.html?product_no=865&cate_no=221&display_group=1' },
     ],
     isEmotional: false,
     isSlim: true,
@@ -213,8 +223,8 @@ const DB_STEP1: Record<string, Step1ResultType> = {
     shapeImg: '/images/nbti/P4_shape.png',
     resultImg: '/images/nbti/P4_result.jpeg',
     matchNails: [
-      { name: '블루아워', img: '/images/nbti/nail_P4_1.png' },
-      { name: '모카글레이즈드', img: '/images/nbti/nail_P4_2.png' },
+      { name: '블루아워', img: '/images/nbti/nail_P4_1.png', href: 'https://inail.kr/product/detail.html?product_no=850&cate_no=221&display_group=1' },
+      { name: '모카글레이즈드', img: '/images/nbti/nail_P4_2.png', href: 'https://inail.kr/product/detail.html?product_no=851&cate_no=221&display_group=1' },
     ],
     isEmotional: false,
     isSlim: false,
@@ -231,8 +241,8 @@ const DB_STEP1: Record<string, Step1ResultType> = {
     shapeImg: '/images/nbti/P5_shape.png',
     resultImg: '/images/nbti/P5_result.jpeg',
     matchNails: [
-      { name: '스노우치크', img: '/images/nbti/nail_P5_1.png' },
-      { name: '스모크마그넷', img: '/images/nbti/nail_P5_2.png' },
+      { name: '스노우치크', img: '/images/nbti/nail_P5_1.png', href: '' },
+      { name: '스모크마그넷', img: '/images/nbti/nail_P5_2.png', href: '' },
     ],
     isEmotional: 'balance',
     isSlim: true,
@@ -249,8 +259,8 @@ const DB_STEP1: Record<string, Step1ResultType> = {
     shapeImg: '/images/nbti/P6_shape.png',
     resultImg: '/images/nbti/P6_result.jpeg',
     matchNails: [
-      { name: '토피아가일', img: '/images/nbti/nail_P6_1.png' },
-      { name: '웨딩베일', img: '/images/nbti/nail_P6_2.png' },
+      { name: '토피아가일', img: '/images/nbti/nail_P6_1.png', href: '' },
+      { name: '웨딩베일', img: '/images/nbti/nail_P6_2.png', href: '' },
     ],
     isEmotional: 'balance',
     isSlim: false,
@@ -275,8 +285,8 @@ const DB_STEP2: Record<string, Step2ResultType> = {
     stats: { hardness: 95, flexibility: 30, gloss: 85 },
     mainImg: '/images/nbti/ironType.png',
     matchNails: [
-      { name: '모카글레이즈드', img: '/images/nbti/nail_D_A_1.png' },
-      { name: '스모크마그넷', img: '/images/nbti/nail_D_A_2.png' },
+      { name: '모카글레이즈드', img: '/images/nbti/nail_D_A_1.png', href: '' },
+      { name: '스모크마그넷', img: '/images/nbti/nail_D_A_2.png', href: '' },
     ],
     colors: { bg: '#C94044', text: '#FFFFFF', accent: '#FF6B35', card: 'rgba(255,255,255,0.1)' },
     avgCurvature: '',
@@ -293,8 +303,8 @@ const DB_STEP2: Record<string, Step2ResultType> = {
     stats: { hardness: 80, flexibility: 80, gloss: 60 },
     mainImg: '/images/nbti/balType.png',
     matchNails: [
-      { name: '프로스트블루', img: '/images/nbti/nail_D_B_1.png' },
-      { name: '토피아가일', img: '/images/nbti/nail_D_B_2.png' },
+      { name: '프로스트블루', img: '/images/nbti/nail_D_B_1.png', href: 'https://inail.kr/product/detail.html?product_no=862&cate_no=221&display_group=1' },
+      { name: '토피아가일', img: '/images/nbti/nail_D_B_2.png', href: 'https://inail.kr/product/detail.html?product_no=848&cate_no=221&display_group=1' },
     ],
     colors: { bg: '#4A6741', text: '#FFFFFF', accent: '#4CAF50', card: 'rgba(255,255,255,0.1)' },
     avgCurvature: '',
@@ -311,8 +321,8 @@ const DB_STEP2: Record<string, Step2ResultType> = {
     stats: { hardness: 30, flexibility: 95, gloss: 90 },
     mainImg: '/images/nbti/glassType.png',
     matchNails: [
-      { name: '스노우치크', img: '/images/nbti/nail_D_C_1.png' },
-      { name: '드리밍퍼플도트', img: '/images/nbti/nail_D_C_2.png' },
+      { name: '스노우치크', img: '/images/nbti/nail_D_C_1.png', href: 'https://inail.kr/product/detail.html?product_no=860&cate_no=221&display_group=1' },
+      { name: '드리밍퍼플도트', img: '/images/nbti/nail_D_C_2.png', href: 'https://inail.kr/product/detail.html?product_no=852&cate_no=221&display_group=1' },
     ],
     colors: { bg: '#6B5B8A', text: '#FFFFFF', accent: '#CE93D8', card: 'rgba(255,255,255,0.1)' },
     avgCurvature: '',

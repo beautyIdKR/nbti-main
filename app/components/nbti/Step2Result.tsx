@@ -23,6 +23,8 @@ export default function Step2Result({ step1Data, step2Data, onBuy, onRetry }: Pr
   const c2 = step2Data.colors;
   const currentUrl = typeof window !== 'undefined' ? window.location.href.split('?')[0] : '';
 
+  const isExternalHref = (href: string) => /^https?:\/\//i.test(href);
+
   useEffect(() => {
     if (!KAKAO_API_KEY) return;
     const script = document.createElement('script');
@@ -209,16 +211,47 @@ export default function Step2Result({ step1Data, step2Data, onBuy, onRetry }: Pr
           </h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             {step2Data.matchNails.map((nail, idx) => (
-              <div key={idx} style={{
-                background: '#fff', borderRadius: '16px', padding: '12px 20px',
-                display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-                height: '130px', boxShadow: '0 2px 6px rgba(0,0,0,0.05)',
-              }}>
-                <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%' }}>
-                  <img src={nail.img} alt={nail.name} style={{ height: '90px', objectFit: 'contain' }} />
-                </div>
-                <span style={{ fontSize: '13px', fontWeight: 'bold', color: '#555', marginTop: '4px' }}>{nail.name}</span>
-              </div>
+              (() => {
+                const href = (nail.href || '').trim();
+                const clickable = Boolean(href);
+                const card = (
+                  <div
+                    style={{
+                      background: '#fff',
+                      borderRadius: '16px',
+                      padding: '12px 20px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      height: '130px',
+                      boxShadow: '0 2px 6px rgba(0,0,0,0.05)',
+                      cursor: clickable ? 'pointer' : 'default',
+                    }}
+                  >
+                    <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%' }}>
+                      <img src={nail.img} alt={nail.name} style={{ height: '90px', objectFit: 'contain' }} />
+                    </div>
+                    <span style={{ fontSize: '13px', fontWeight: 'bold', color: '#555', marginTop: '4px' }}>{nail.name}</span>
+                  </div>
+                );
+
+                if (!clickable) return <div key={idx}>{card}</div>;
+
+                const external = isExternalHref(href);
+                return (
+                  <a
+                    key={idx}
+                    href={href}
+                    target={external ? '_blank' : undefined}
+                    rel={external ? 'noopener noreferrer' : undefined}
+                    style={{ textDecoration: 'none', color: 'inherit' }}
+                    aria-label={`${nail.name} 상품/상세 보기`}
+                  >
+                    {card}
+                  </a>
+                );
+              })()
             ))}
           </div>
         </div>
@@ -234,14 +267,7 @@ export default function Step2Result({ step1Data, step2Data, onBuy, onRetry }: Pr
           <p style={{ fontSize: '13px', opacity: 0.7, marginBottom: '20px' }}>
             이미 촬영 33% 완료! 나머지 사진만 찍으면 제작 가능.
           </p>
-          <button onClick={onBuy} style={{
-            width: '100%', padding: '18px', borderRadius: '50px', border: 'none',
-            background: 'linear-gradient(90deg, #FF6B35 0%, #FF4444 100%)', color: '#fff',
-            fontSize: '17px', fontWeight: 'bold', cursor: 'pointer',
-            boxShadow: '0 4px 15px rgba(255,107,53,0.4)',
-          }}>
-            맞춤 키트 쿠폰 받기
-          </button>
+          
         </div>
 
         {/* 7. 공유 & 다시하기 */}
@@ -258,29 +284,6 @@ export default function Step2Result({ step1Data, step2Data, onBuy, onRetry }: Pr
             {isSharing ? '공유 준비 중...' : '📤 결과 카드 공유하기'}
           </button>
 
-          <div style={{ display: 'flex', justifyContent: 'center', gap: '15px', marginTop: '10px' }}>
-            <div onClick={() => handleNativeShare('instagram')} style={{
-              width: '40px', height: '40px',
-              background: 'linear-gradient(45deg, #f09433 0%, #e6683c 25%, #dc2743 50%, #cc2366 75%, #bc1888 100%)',
-              borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: '20px', cursor: 'pointer', color: '#fff', boxShadow: '0 2px 4px rgba(0,0,0,0.2)',
-            }}>📷</div>
-            <div onClick={shareKakao} style={{
-              width: '40px', height: '40px', background: '#FEE500', borderRadius: '50%',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              color: '#000', fontWeight: 'bold', cursor: 'pointer', fontSize: '11px',
-            }}>TALK</div>
-            <div onClick={() => handleNativeShare('twitter')} style={{
-              width: '40px', height: '40px', background: '#000', borderRadius: '50%',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: '16px', cursor: 'pointer', color: '#fff',
-            }}>𝕏</div>
-            <div onClick={() => handleNativeShare('facebook')} style={{
-              width: '40px', height: '40px', background: '#1877F2', borderRadius: '50%',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: '20px', cursor: 'pointer', color: '#fff',
-            }}>f</div>
-          </div>
 
           <button onClick={onRetry} style={{
             width: '100%', padding: '16px', borderRadius: '50px', border: 'none',

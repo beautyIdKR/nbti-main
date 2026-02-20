@@ -79,12 +79,20 @@ export default function NBTIPage() {
 
   const fileInputRef1 = useRef<HTMLInputElement>(null);
   const fileInputRef2 = useRef<HTMLInputElement>(null);
+  const scrollAreaRef = useRef<HTMLDivElement>(null);
 
   // --- [접근 제어 / 로그인 유도] ---
   const [isMobile, setIsMobile] = useState<boolean | null>(null);
   const [pcQr, setPcQr] = useState<string | null>(null);
   const [memberId, setMemberId] = useState<string | null>(null);
   const [restoredStep1Data, setRestoredStep1Data] = useState<Step1ResultType | null>(null);
+
+  // 결과 화면으로 전환될 때는 항상 최상단부터 보이도록 스크롤을 리셋
+  useEffect(() => {
+    const isResultStep = currentStep === STEPS.STEP1_RESULT || currentStep === STEPS.FINAL_RESULT;
+    if (!isResultStep) return;
+    scrollAreaRef.current?.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [currentStep]);
 
   /**
    * =========================================================
@@ -617,6 +625,7 @@ export default function NBTIPage() {
 
       {/* ====== 메인 스크롤 영역 ====== */}
       <div
+        ref={scrollAreaRef}
         style={{
           flex: 1,
           overflowY: 'auto',
