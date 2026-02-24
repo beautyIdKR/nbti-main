@@ -49,8 +49,22 @@ export default function Step1Result({ data, onNext, onRetry }: Props) {
       : path;
   };
 
+  // 🌟 앱 WebView 감지
+  const isInAppWebView = () => {
+    if (typeof window === 'undefined') return false;
+    if ((window as any).ReactNativeWebView) return true;
+    const ua = navigator.userAgent || '';
+    return /iNailApp|iNailRN/i.test(ua);
+  };
+
   // 🌟 [시스템 공유] 인스타/X/페북
   const handleNativeShare = async (platformName?: string) => {
+    // ✅ 앱 WebView에서는 스크린샷 안내
+    if (isInAppWebView()) {
+      alert('📸 스크린샷으로 공유해주세요!\n\n현재 앱 내에서는 이미지 저장이 지원되지 않습니다.\n스크린샷을 찍어 SNS에 공유해주세요.');
+      return;
+    }
+
     setIsSharing(true);
     try {
       try { await navigator.clipboard.writeText(currentUrl); } catch (e) {}
@@ -275,15 +289,7 @@ export default function Step1Result({ data, onNext, onRetry }: Props) {
                     {isSharing ? '공유 준비 중...' : '📤 결과 카드 공유하기'}
                 </button>
 
-                <div style={{ display: 'flex', justifyContent: 'center', gap: '15px', marginTop: '10px' }}>
-                    <div onClick={() => handleNativeShare('instagram')} style={{ width: '40px', height: '40px', background: 'linear-gradient(45deg, #f09433 0%, #e6683c 25%, #dc2743 50%, #cc2366 75%, #bc1888 100%)', borderRadius: '50%', display:'flex', alignItems:'center', justifyContent:'center', fontSize:'20px', cursor:'pointer', color:'#fff', boxShadow: '0 2px 4px rgba(0,0,0,0.2)'}}>📷</div>
-                    
-                    {/* 카카오톡 */}
-                    <div onClick={shareKakao} style={{ width: '40px', height: '40px', background: '#FEE500', borderRadius: '50%', display:'flex', alignItems:'center', justifyContent:'center', color:'#000', fontWeight:'bold', cursor:'pointer' }}>TALK</div>
-                    
-                    <div onClick={() => handleNativeShare('twitter')} style={{ width: '40px', height: '40px', background: '#000', borderRadius: '50%', display:'flex', alignItems:'center', justifyContent:'center', fontSize:'16px', cursor:'pointer', color:'#fff' }}>𝕏</div>
-                    <div onClick={() => handleNativeShare('facebook')} style={{ width: '40px', height: '40px', background: '#1877F2', borderRadius: '50%', display:'flex', alignItems:'center', justifyContent:'center', fontSize:'20px', cursor:'pointer', color:'#fff' }}>f</div>
-                </div>
+                
             </div>
 
             <button onClick={onRetry} style={{

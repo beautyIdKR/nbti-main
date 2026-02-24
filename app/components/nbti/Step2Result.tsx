@@ -44,33 +44,91 @@ export default function Step2Result({ step1Data, step2Data, onBuy, onRetry }: Pr
       : path;
   };
 
+  const isInApp = () => {
+    if (typeof window === 'undefined') return false;
+    if ((window as any).ReactNativeWebView) return true;
+    const ua = navigator.userAgent || '';
+    return /iNailApp|iNailRN/i.test(ua);
+  };
+
+  const copyLinkToClipboard = async (): Promise<boolean> => {
+    try {
+      await navigator.clipboard.writeText(currentUrl);
+      return true;
+    } catch (e) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = currentUrl;
+        ta.style.cssText = 'position:fixed;opacity:0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        return true;
+      } catch { return false; }
+    }
+  };
+
+  const fetchImageAsFile = async (imgPath: string, fileName: string): Promise<File | null> => {
+    try {
+      const res = await fetch(getAbsoluteUrl(imgPath));
+      const blob = await res.blob();
+      return new File([blob], fileName, { type: 'image/jpeg' });
+    } catch (e) {
+      console.log('이미지 fetch 실패:', imgPath, e);
+      return null;
+    }
+  };
+
   // --- 공유 기능 ---
   const handleNativeShare = async (platformName?: string) => {
     setIsSharing(true);
     try {
-      try { await navigator.clipboard.writeText(currentUrl); } catch (e) {}
-      const shareData: ShareData = {
-        title: '(네일)NBTI 결과',
-        text: `[(네일)NBTI] ${step1Data.name} × ${step2Data.name}`,
-        url: currentUrl,
-      };
-      if (navigator.share && navigator.canShare(shareData)) {
-        await navigator.share(shareData);
+      if (platformName === 'twitter') { shareTwitterFallback(); return; }
+      if (platformName === 'facebook') { shareFacebookFallback(); return; }
+
+      if (isInApp()) {
+        await shareFromApp();
       } else {
-        if (platformName === 'twitter') shareTwitterFallback();
-        else if (platformName === 'facebook') shareFacebookFallback();
+        await shareFromWeb();
       }
     } catch (err) {
       console.log('Share Failed:', err);
-      if (platformName === 'twitter') shareTwitterFallback();
-      else if (platformName === 'facebook') shareFacebookFallback();
     } finally {
       setIsSharing(false);
     }
   };
 
+  // 🌟 [앱] 스크린샷 안내
+  const shareFromApp = async () => {
+    alert('📸 스크린샷으로 공유해주세요!\n\n현재 앱 내에서는 이미지 저장이 지원되지 않습니다.\n스크린샷을 찍어 SNS에 공유해주세요.');
+  };
+
+  // 🌟 [웹] Step1과 동일한 방식 - 이미지 1장 공유 (files만 → 인스타 피드/스토리)
+  const shareFromWeb = async () => {
+    // 먼저 링크를 클립보드에 복사
+    await copyLinkToClipboard();
+    
+    const file = await fetchImageAsFile(step2Data.resultImg, `NBTI_${step2Data.name}.jpg`);
+    
+    if (file) {
+      const shareData: ShareData = { files: [file] };
+      
+      try {
+        if (navigator.share && navigator.canShare(shareData)) {
+          await navigator.share(shareData);
+          return;
+        }
+      } catch (e) { console.log('navigator.share 실패:', e); }
+    }
+
+    // fallback
+    window.open(getAbsoluteUrl(step2Data.resultImg), '_blank');
+    alert('📋 링크가 복사되었습니다!\n이미지를 길게 눌러 저장 후\nSNS에 올려주세요.');
+  };
+
   const shareTwitterFallback = () => {
-    const text = `[(네일)NBTI] ${step1Data.name} × ${step2Data.name} - 내 손톱 성격 확인하기`;
+    const text = `[네일BTI] ${step1Data.name} × ${step2Data.name} - 내 손톱 성격 확인하기`;
     window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(currentUrl)}`, '_blank');
   };
 
@@ -83,14 +141,16 @@ export default function Step2Result({ step1Data, step2Data, onBuy, onRetry }: Pr
       alert('카카오톡 로딩 중입니다. 잠시 후 다시 시도해주세요.');
       return;
     }
+    
+    // Step2 결과 카드 이미지 사용
+    const resultImageUrl = getAbsoluteUrl(step2Data.resultImg);
+    
     window.Kakao.Share.sendDefault({
       objectType: 'feed',
       content: {
         title: `[네일BTI] ${step1Data.name} × ${step2Data.name}`,
         description: `${step2Data.subTitle}`,
-        imageUrl: getAbsoluteUrl(step2Data.mainImg) + '?t=' + Date.now(),
-        imageWidth: 800,
-        imageHeight: 800,
+        imageUrl: resultImageUrl,
         link: { mobileWebUrl: currentUrl, webUrl: currentUrl },
       },
       buttons: [
@@ -127,7 +187,7 @@ export default function Step2Result({ step1Data, step2Data, onBuy, onRetry }: Pr
         background: '#4E3B38', height: '50px', display: 'flex', alignItems: 'center', justifyContent: 'center',
         fontSize: '14px', fontWeight: 'bold', color: '#fff', position: 'sticky', top: 0, zIndex: 10,
       }}>
-        (네일)NBTI : 손톱으로 알아보는 내 성격
+        네일BTI : 손톱으로 알아보는 내 성격
       </div>
 
       <div style={{ padding: '0 20px' }}>
@@ -255,7 +315,7 @@ export default function Step2Result({ step1Data, step2Data, onBuy, onRetry }: Pr
             boxShadow: '0 4px 10px rgba(0,0,0,0.1)', marginBottom: '20px',
             display: 'inline-flex', alignItems: 'center', gap: '8px',
           }}>
-            {isSharing ? '공유 준비 중...' : '📤 결과 카드 공유하기'}
+            {isSharing ? '저장 중...' : '💾 결과 이미지 저장 + 링크 복사'}
           </button>
 
           <div style={{ display: 'flex', justifyContent: 'center', gap: '15px', marginTop: '10px' }}>

@@ -14,6 +14,7 @@ const STEPS = {
   STEP1_COMPARE: 'STEP1_COMPARE',
   STEP1_ANALYSIS: 'STEP1_ANALYSIS',
   STEP1_RESULT: 'STEP1_RESULT',
+  STEP2_INTRO: 'STEP2_INTRO',
   STEP2_GUIDE: 'STEP2_GUIDE',
   STEP2_COMPARE: 'STEP2_COMPARE',
   STEP2_ANALYSIS: 'STEP2_ANALYSIS',
@@ -23,11 +24,12 @@ const STEPS = {
 const STEP_TITLES: Record<string, string> = {
   STEP1_GUIDE: '성향 분석 (1/2)',
   STEP1_COMPARE: '사진 확인',
-  STEP1_ANALYSIS: 'AI 분석중', // 타이틀 변경
+  STEP1_ANALYSIS: 'AI 분석중',
   STEP1_RESULT: '1단계 결과',
+  STEP2_INTRO: '멘탈 분석 안내',
   STEP2_GUIDE: '멘탈 분석 (2/2)',
   STEP2_COMPARE: '사진 확인',
-  STEP2_ANALYSIS: 'AI 분석중', // 타이틀 변경
+  STEP2_ANALYSIS: 'AI 분석중',
   FINAL_RESULT: '최종 결과',
 };
 
@@ -63,6 +65,15 @@ export default function NBTIPage() {
    * =========================================================
    */
   const NBTI_MOCK_ENABLED = process.env.NEXT_PUBLIC_NBTI_MOCK === '0';
+
+  // --- [트래킹] ---
+  const trackEvent = (event: string, data?: Record<string, any>) => {
+    fetch('/api/nbti/track', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event, data }),
+    }).catch(() => {}); // 실패해도 무시
+  };
 
   // --- [State 관리] ---
   const [currentStep, setCurrentStep] = useState(STEPS.INTRO);
@@ -178,6 +189,7 @@ export default function NBTIPage() {
     const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
     const mobile = /android|iphone|ipad|ipod/i.test(ua);
     setIsMobile(mobile);
+    trackEvent('page_view');
 
     if (!mobile && typeof window !== 'undefined') {
       const url = window.location.href.split('#')[0];
@@ -223,7 +235,7 @@ export default function NBTIPage() {
             // ✅ start=step2로 복귀한 케이스면, 복호화 성공 후에 2차 가이드로 이동
             if (start === 'step2') {
               setHistory([]);
-              setCurrentStep(STEPS.STEP2_GUIDE);
+              setCurrentStep(STEPS.STEP2_INTRO);
               setIsAnalyzing(false);
               setAnalysisDone(false);
               setChecks([false, false, false]);
@@ -241,7 +253,7 @@ export default function NBTIPage() {
     if (start === 'step2') {
       if (sid) {
         setHistory([]);
-        setCurrentStep(STEPS.STEP2_GUIDE);
+        setCurrentStep(STEPS.STEP2_INTRO);
         setIsAnalyzing(false);
         setAnalysisDone(false);
         setChecks([false, false, false]);
@@ -291,7 +303,8 @@ export default function NBTIPage() {
     const sidNow = typeof window !== 'undefined' ? sessionStorage.getItem('id') : null;
     if (sidNow) {
       if (!memberId) setMemberId(sidNow);
-      goStep(STEPS.STEP2_GUIDE);
+      trackEvent('step2_intro');
+      goStep(STEPS.STEP2_INTRO);
       return;
     }
 
@@ -324,6 +337,10 @@ export default function NBTIPage() {
     setCurrentStep(step);
     setChecks([false, false, false]);
     setAnalysisDone(false);
+    // ✅ 스텝 전환 시 스크롤 맨 위로
+    setTimeout(() => {
+      document.querySelector('[data-scroll-container]')?.scrollTo(0, 0);
+    }, 0);
   };
 
   const goBack = () => {
@@ -340,6 +357,25 @@ export default function NBTIPage() {
   };
 
   const isAllChecked = checks.every((c) => c);
+
+  // ✅ 다시하기: state 완전 초기화 (reload 대신)
+  const resetAll = () => {
+    setCurrentStep(STEPS.INTRO);
+    setHistory([]);
+    setImgSrc1(null);
+    setImgSrc2(null);
+    setServerResult(null);
+    setServerResult2(null);
+    setChecks([false, false, false]);
+    setIsAnalyzing(false);
+    setAnalysisDone(false);
+    setRestoredStep1Data(null);
+    if (fileInputRef1.current) fileInputRef1.current.value = '';
+    if (fileInputRef2.current) fileInputRef2.current.value = '';
+    setTimeout(() => {
+      document.querySelector('[data-scroll-container]')?.scrollTo(0, 0);
+    }, 0);
+  };
 
   const triggerCamera = (step: number) => {
     if (step === 1) fileInputRef1.current?.click();
@@ -451,6 +487,18 @@ export default function NBTIPage() {
       isStep1 ? setServerResult(result) : setServerResult2(result);
       setAnalysisDone(true);
       setIsAnalyzing(false);
+
+      // ✅ 트래킹: 분석 완료
+      try {
+        if (isStep1) {
+          const s1 = analyzeStep1(result.measurements);
+          trackEvent('step1_complete', { result: s1?.id || 'unknown' });
+        } else {
+          const s2 = analyzeStep2(result.measurements);
+          trackEvent('step2_complete', { result: s2?.id || 'unknown' });
+        }
+      } catch {}
+
       return;
     }
 
@@ -617,6 +665,7 @@ export default function NBTIPage() {
 
       {/* ====== 메인 스크롤 영역 ====== */}
       <div
+        data-scroll-container
         style={{
           flex: 1,
           overflowY: 'auto',
@@ -637,8 +686,33 @@ export default function NBTIPage() {
                 flexDirection: 'column',
                 alignItems: 'center',
                 padding: '50px 24px 120px',
+                position: 'relative',
               }}
             >
+              {/* 뒤로가기 (inail.kr로 복귀) */}
+              <button
+                onClick={() => {
+                  if (document.referrer && document.referrer.includes('inail.kr')) {
+                    window.history.back();
+                  } else {
+                    window.location.href = 'https://inail.kr';
+                  }
+                }}
+                style={{
+                  position: 'absolute',
+                  top: '12px',
+                  left: '12px',
+                  background: 'none',
+                  border: 'none',
+                  padding: '8px',
+                  cursor: 'pointer',
+                }}
+              >
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5B3E3E" strokeWidth="2.5" strokeLinecap="round">
+                  <path d="M19 12H5M12 19l-7-7 7-7" />
+                </svg>
+              </button>
+
               <h1 className="font-jalnan" style={{ fontSize: '20px', color: '#5B3E3E', marginBottom: '28px', letterSpacing: '-0.5px' }}>
                 손톱으로 몰랐던 내 성격 알아보기
               </h1>
@@ -1067,6 +1141,65 @@ export default function NBTIPage() {
             </>
           )}
 
+          {/* ===== E-0. STEP2 INTRO (멘탈 분석 안내) ===== */}
+          {/* ===== E-0. STEP2 INTRO (멘탈 분석 안내) ===== */}
+          {currentStep === STEPS.STEP2_INTRO && (
+            <div
+              style={{
+                background: C.bg,
+                minHeight: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                padding: '20px 24px 120px',
+              }}
+              className="fade-in"
+            >
+              {/* 타이틀 */}
+              <p style={{ fontSize: '13px', color: C.textMid, marginBottom: '6px', letterSpacing: '0.5px' }}>STEP2. 멘탈분석</p>
+              <h2 style={{ fontSize: '20px', fontWeight: '900', color: '#5B3E3E', textAlign: 'center', marginBottom: '24px', lineHeight: 1.5 }}>
+                손톱 곡률에 숨겨진<br />멘탈 지수를 확인 해보세요
+              </h2>
+
+              {/* 손톱 이미지 */}
+              <div style={{ width: '180px', marginBottom: '28px' }}>
+                <img
+                  src="/images/nbti/c_icn.png"
+                  alt="손톱 곡률"
+                  style={{ width: '100%', height: 'auto' }}
+                  onError={(e) => {
+                    (e.target as HTMLImageElement).style.display = 'none';
+                  }}
+                />
+              </div>
+
+              {/* 안내 카드 3개 */}
+              <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{
+                  background: '#EFDEDE', borderRadius: '12px', padding: '16px 18px',
+                  fontSize: '13px', color: '#5B3E3E', lineHeight: 1.6,
+                }}>
+                  손톱은 피부의 연장선이자 뼈의 끝단과 연결되어,<br />
+                  타고난 골격 체계를 반영합니다.
+                </div>
+
+                <div style={{
+                  background: '#EFDEDE', borderRadius: '12px', padding: '16px 18px',
+                  fontSize: '13px', color: '#5B3E3E', lineHeight: 1.6,
+                }}>
+                  손톱의 굴곡 변화는 신체의 장기적인 스트레스 수치 및 영양 상태와 연관이 있음이 증명되었습니다
+                </div>
+
+                <div style={{
+                  background: '#EFDEDE', borderRadius: '12px', padding: '16px 18px',
+                  fontSize: '13px', color: '#5B3E3E', lineHeight: 1.6,
+                }}>
+                  iNail AI는 0.1mm 단위의 곡률 분석을 통해 당신의 심리적 회복 탄력성을 도출합니다.
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* ===== E. STEP2 GUIDE ===== */}
           {currentStep === STEPS.STEP2_GUIDE && (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
@@ -1245,7 +1378,7 @@ export default function NBTIPage() {
 
           {/* ===== G. RESULTS ===== */}
           {currentStep === STEPS.STEP1_RESULT && nbtiStep1Data && (
-            <Step1Result data={nbtiStep1Data} onNext={handleStartStep2} onRetry={() => window.location.reload()} />
+            <Step1Result data={nbtiStep1Data} onNext={handleStartStep2} onRetry={resetAll} />
           )}
 
           {currentStep === STEPS.FINAL_RESULT && (nbtiStep1Data || restoredStep1Data) && nbtiStep2Data && (
@@ -1253,7 +1386,7 @@ export default function NBTIPage() {
               step1Data={(nbtiStep1Data || restoredStep1Data)!}
               step2Data={nbtiStep2Data}
               onBuy={() => alert('구매 페이지 이동 (준비중)')}
-              onRetry={() => window.location.reload()}
+              onRetry={resetAll}
             />
           )}
         </div>
@@ -1292,6 +1425,24 @@ export default function NBTIPage() {
               }}
             >
               시작하기
+            </button>
+          ) : currentStep === STEPS.STEP2_INTRO ? (
+            <button
+              onClick={() => goStep(STEPS.STEP2_GUIDE)}
+              style={{
+                width: '100%',
+                padding: '18px',
+                borderRadius: '50px',
+                border: 'none',
+                background: C.pinkGrad,
+                color: C.white,
+                fontSize: '17px',
+                fontWeight: '800',
+                cursor: 'pointer',
+                boxShadow: '0 4px 15px rgba(248,120,124,0.4)',
+              }}
+            >
+              내 멘탈 곡률 측정하기
             </button>
           ) : currentStep.includes('GUIDE') ? (
             <button
@@ -1372,4 +1523,3 @@ export default function NBTIPage() {
     </div>
   );
 }
-
