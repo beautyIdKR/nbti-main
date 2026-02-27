@@ -66,6 +66,11 @@ export default function DashboardPage() {
       const data = await res.json();
       setStats(data);
     } catch (e: any) {
+      // middleware에서 401을 주면 로그인 페이지로 이동
+      if (String(e?.message) === '401') {
+        window.location.href = '/admin/login?next=/admin';
+        return;
+      }
       setError('데이터를 불러올 수 없습니다.');
     } finally {
       setLoading(false);
@@ -356,7 +361,7 @@ export default function DashboardPage() {
               </p>
             )}
           </div>
-          <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', alignItems: 'center' }}>
             {[7, 14, 30].map(d => (
               <button
                 key={d}
@@ -389,6 +394,24 @@ export default function DashboardPage() {
               }}
             >
               📅 기간
+            </button>
+            <button
+              onClick={async () => {
+                await fetch('/api/admin/logout', { method: 'POST' }).catch(() => {});
+                window.location.href = '/admin/login';
+              }}
+              style={{
+                padding: isMobile ? '6px 12px' : '8px 16px',
+                borderRadius: '8px',
+                border: 'none',
+                background: 'rgba(255,255,255,0.06)',
+                color: '#aaa',
+                fontSize: isMobile ? '12px' : '13px',
+                fontWeight: '700',
+                cursor: 'pointer',
+              }}
+            >
+              로그아웃
             </button>
           </div>
         </div>

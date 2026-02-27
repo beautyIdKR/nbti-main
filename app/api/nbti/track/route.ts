@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import fs from 'fs';
-import path from 'path';
+import { prisma } from '@/lib/prisma';
+import type { Prisma } from '@prisma/client';
 
 /**
  * NBTI 이벤트 트래킹 API
@@ -15,72 +15,133 @@ import path from 'path';
  *   - share_click: 공유 버튼 클릭 (data: { step: 1|2 })
  *   - step2_intro: Step2 인트로 진입
  * 
- * 저장: /data/nbti_events_YYYY-MM-DD.json (일별 파일)
+ * 저장: PostgreSQL (Prisma) - nbti_events + 집계 테이블 upsert
  */
 
-const DATA_DIR = path.join(process.cwd(), 'data');
+export const runtime = 'nodejs';
 
-function ensureDataDir() {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-}
+const VALID_EVENTS = [
+  'page_view',
+  'step1_complete',
+  'step2_complete',
+  'share_click',
+  'step2_intro',
+] as const;
 
-function getTodayFile(): string {
-  const now = new Date();
-  const kst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
-  const dateStr = kst.toISOString().slice(0, 10); // YYYY-MM-DD
-  return path.join(DATA_DIR, `nbti_events_${dateStr}.json`);
-}
+type ValidEvent = (typeof VALID_EVENTS)[number];
 
-function readEvents(filePath: string): any[] {
-  try {
-    if (fs.existsSync(filePath)) {
-      const raw = fs.readFileSync(filePath, 'utf-8');
-      return JSON.parse(raw);
-    }
-  } catch {
-    // 파일 손상 시 빈 배열
-  }
-  return [];
-}
-
-function writeEvents(filePath: string, events: any[]) {
-  fs.writeFileSync(filePath, JSON.stringify(events), 'utf-8');
+function getKstParts(now = new Date()) {
+  // ts는 "실제 시각" 그대로 저장하고,
+  // 집계용(date/hour)만 Asia/Seoul 기준으로 계산한다.
+  const dateStr = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Seoul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now); // YYYY-MM-DD
+  const hourStr = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Seoul',
+    hour: '2-digit',
+    hour12: false,
+  }).format(now);
+  const hourKst = Number(hourStr);
+  return {
+    kstTime: now,
+    dateKst: new Date(dateStr), // @db.Date (date only)
+    hourKst: Number.isFinite(hourKst) ? hourKst : 0, // 0~23
+  };
 }
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { event, data } = body;
+    const { event, data, eventId } = body as { event?: unknown; data?: unknown; eventId?: unknown };
 
     if (!event || typeof event !== 'string') {
       return NextResponse.json({ error: 'event required' }, { status: 400 });
     }
 
-    const validEvents = [
-      'page_view', 'step1_complete', 'step2_complete',
-      'share_click', 'step2_intro',
-    ];
-    if (!validEvents.includes(event)) {
+    if (!VALID_EVENTS.includes(event as ValidEvent)) {
       return NextResponse.json({ error: 'invalid event' }, { status: 400 });
     }
 
-    ensureDataDir();
-    const filePath = getTodayFile();
-    const events = readEvents(filePath);
+    const { kstTime, dateKst, hourKst } = getKstParts();
+    const ev = event as ValidEvent;
 
-    const now = new Date();
-    const kstTime = new Date(now.getTime() + 9 * 60 * 60 * 1000);
+    const tx: Prisma.PrismaPromise<any>[] = [];
 
-    events.push({
-      event,
-      data: data || null,
-      timestamp: kstTime.toISOString(),
-      hour: kstTime.getUTCHours(), // KST 시간 (0~23)
-    });
+    // 1) 원본 이벤트 저장
+    tx.push(
+      prisma.nbtiEvent.create({
+        data: {
+          eventId: typeof eventId === 'string' ? eventId : undefined,
+          event: ev,
+          data: (data as any) ?? null,
+          ts: kstTime,
+          dateKst,
+          hourKst,
+        },
+      })
+    );
 
-    writeEvents(filePath, events);
+    // 2) 일별 집계 upsert(+1)
+    const dailyCreateBase = { dateKst };
+    const dailyUpdate: Record<string, any> = {};
+    const dailyCreate: Record<string, any> = { ...dailyCreateBase };
+
+    if (ev === 'page_view') {
+      dailyUpdate.pageViews = { increment: 1 };
+      dailyCreate.pageViews = 1;
+    } else if (ev === 'step1_complete') {
+      dailyUpdate.step1Complete = { increment: 1 };
+      dailyCreate.step1Complete = 1;
+    } else if (ev === 'step2_complete') {
+      dailyUpdate.step2Complete = { increment: 1 };
+      dailyCreate.step2Complete = 1;
+    } else if (ev === 'share_click') {
+      dailyUpdate.shareClick = { increment: 1 };
+      dailyCreate.shareClick = 1;
+    } else if (ev === 'step2_intro') {
+      // 현재 admin daily에는 미포함이지만, 집계 테이블에는 남겨둠(선택)
+      dailyUpdate.step2Intro = { increment: 1 };
+      dailyCreate.step2Intro = 1;
+    }
+
+    tx.push(
+      prisma.nbtiDailyStat.upsert({
+        where: { dateKst },
+        create: dailyCreate as any,
+        update: dailyUpdate as any,
+      })
+    );
+
+    // 3) 시간대 집계 (모든 이벤트)
+    tx.push(
+      prisma.nbtiHourlyStat.upsert({
+        where: { dateKst_hourKst: { dateKst, hourKst } },
+        create: { dateKst, hourKst, count: 1 },
+        update: { count: { increment: 1 } },
+      })
+    );
+
+    // 4) 유형 분포 (step 완료 이벤트만)
+    if (ev === 'step1_complete' || ev === 'step2_complete') {
+      const resultCode =
+        typeof (data as any)?.result === 'string' && (data as any).result.trim()
+          ? (data as any).result.trim()
+          : 'unknown';
+      const step = ev === 'step1_complete' ? 1 : 2;
+
+      tx.push(
+        prisma.nbtiTypeStat.upsert({
+          where: { dateKst_step_resultCode: { dateKst, step, resultCode } },
+          create: { dateKst, step, resultCode, count: 1 },
+          update: { count: { increment: 1 } },
+        })
+      );
+    }
+
+    await prisma.$transaction(tx);
 
     return NextResponse.json({ ok: true });
   } catch (e: any) {

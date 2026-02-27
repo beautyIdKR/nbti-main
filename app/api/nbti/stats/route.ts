@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import fs from 'fs';
-import path from 'path';
+import { prisma } from '@/lib/prisma';
 
 /**
  * NBTI 대시보드 통계 API
@@ -15,17 +14,8 @@ import path from 'path';
  * }
  */
 
-const DATA_DIR = path.join(process.cwd(), 'data');
 const DASHBOARD_KEY = process.env.NBTI_DASHBOARD_KEY || 'nbti2026';
-
-function readEvents(filePath: string): any[] {
-  try {
-    if (fs.existsSync(filePath)) {
-      return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-    }
-  } catch {}
-  return [];
-}
+export const runtime = 'nodejs';
 
 export async function GET(req: NextRequest) {
   // 간단한 접근 제어
@@ -46,45 +36,63 @@ export async function GET(req: NextRequest) {
     dates.push(d.toISOString().slice(0, 10));
   }
 
-  const daily: any[] = [];
-  const typeDistStep1: Record<string, number> = {};
-  const typeDistStep2: Record<string, number> = {};
-  const hourly: Record<number, number> = {};
-  for (let h = 0; h < 24; h++) hourly[h] = 0;
+  const fromStr = dates[0];
+  const toStr = dates[dates.length - 1];
+  const fromDate = new Date(fromStr);
+  const toDate = new Date(toStr);
 
+  // 1) daily (없으면 0으로 채움)
+  const dailyRows = await prisma.nbtiDailyStat.findMany({
+    where: { dateKst: { gte: fromDate, lte: toDate } },
+    orderBy: { dateKst: 'asc' },
+  });
+
+  const dailyMap = new Map<string, typeof dailyRows[number]>();
+  for (const r of dailyRows) {
+    const key = r.dateKst.toISOString().slice(0, 10);
+    dailyMap.set(key, r);
+  }
+
+  const daily: any[] = [];
   let totalPageViews = 0, totalStep1 = 0, totalStep2 = 0, totalShares = 0;
 
   for (const date of dates) {
-    const filePath = path.join(DATA_DIR, `nbti_events_${date}.json`);
-    const events = readEvents(filePath);
-
-    let pv = 0, s1 = 0, s2 = 0, sh = 0;
-
-    for (const ev of events) {
-      if (ev.event === 'page_view') { pv++; }
-      else if (ev.event === 'step1_complete') {
-        s1++;
-        const r = ev.data?.result || 'unknown';
-        typeDistStep1[r] = (typeDistStep1[r] || 0) + 1;
-      }
-      else if (ev.event === 'step2_complete') {
-        s2++;
-        const r = ev.data?.result || 'unknown';
-        typeDistStep2[r] = (typeDistStep2[r] || 0) + 1;
-      }
-      else if (ev.event === 'share_click') { sh++; }
-
-      // 시간대 집계 (모든 이벤트)
-      if (typeof ev.hour === 'number') {
-        hourly[ev.hour] = (hourly[ev.hour] || 0) + 1;
-      }
-    }
+    const r = dailyMap.get(date);
+    const pv = r?.pageViews ?? 0;
+    const s1 = r?.step1Complete ?? 0;
+    const s2 = r?.step2Complete ?? 0;
+    const sh = r?.shareClick ?? 0;
 
     daily.push({ date, pageViews: pv, step1: s1, step2: s2, shares: sh });
     totalPageViews += pv;
     totalStep1 += s1;
     totalStep2 += s2;
     totalShares += sh;
+  }
+
+  // 2) type distribution (기간 합산)
+  const typeRows = await prisma.nbtiTypeStat.findMany({
+    where: { dateKst: { gte: fromDate, lte: toDate } },
+  });
+
+  const typeDistStep1: Record<string, number> = {};
+  const typeDistStep2: Record<string, number> = {};
+  for (const r of typeRows) {
+    const target = r.step === 1 ? typeDistStep1 : typeDistStep2;
+    target[r.resultCode] = (target[r.resultCode] || 0) + r.count;
+  }
+
+  // 3) hourly (기간 합산) - 기존 로직과 동일하게 "모든 이벤트" 기준
+  const hourlyRows = await prisma.nbtiHourlyStat.findMany({
+    where: { dateKst: { gte: fromDate, lte: toDate } },
+  });
+
+  const hourly: Record<number, number> = {};
+  for (let h = 0; h < 24; h++) hourly[h] = 0;
+  for (const r of hourlyRows) {
+    const h = Number(r.hourKst);
+    if (!Number.isFinite(h)) continue;
+    hourly[h] = (hourly[h] || 0) + r.count;
   }
 
   return NextResponse.json({
@@ -100,6 +108,6 @@ export async function GET(req: NextRequest) {
       step2: totalStep2,
       shares: totalShares,
     },
-    period: { from: dates[0], to: dates[dates.length - 1], days },
+    period: { from: fromStr, to: toStr, days },
   });
 }

@@ -1,0 +1,93 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// NBTI Analytics (B 방식: 원본 이벤트 + 집계 테이블)
+// - schema=nbti 등 별도 schema에 테이블 생성 권장
+// ============================================================
+
+model NbtiEvent {
+  /// 내부 PK (bigserial)
+  id BigInt @id @default(autoincrement()) @map("id")
+
+  /// 중복 전송 방지용(선택) - 프론트에서 uuid를 보내면 유니크로 막을 수 있음
+  eventId String? @unique @map("event_id") @db.Uuid
+
+  /// 이벤트 종류: page_view | step1_complete | step2_intro | step2_complete | share_click
+  event String @map("event")
+
+  /// 부가 데이터 (예: { result: "P3" }, { step: 2 })
+  data Json? @map("data")
+
+  /// 이벤트 발생 시각 (KST로 보정한 ISO를 넣더라도 timestamptz로 저장)
+  ts DateTime @map("ts") @db.Timestamptz(6)
+
+  /// KST 기준 날짜 (집계/인덱싱 편의)
+  dateKst DateTime @map("date_kst") @db.Date
+
+  /// KST 기준 hour (0~23)
+  hourKst Int @map("hour_kst") @db.SmallInt
+
+  @@index([dateKst], map: "idx_nbti_events_date_kst")
+  @@index([event, dateKst], map: "idx_nbti_events_event_date_kst")
+  @@map("nbti_events")
+}
+
+model NbtiDailyStat {
+  /// KST 기준 날짜
+  dateKst DateTime @id @map("date_kst") @db.Date
+
+  pageViews     Int @default(0) @map("page_views")
+  step1Complete Int @default(0) @map("step1_complete")
+  step2Intro    Int @default(0) @map("step2_intro")
+  step2Complete Int @default(0) @map("step2_complete")
+  shareClick    Int @default(0) @map("share_click")
+
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("nbti_daily_stats")
+}
+
+model NbtiTypeStat {
+  dateKst DateTime @map("date_kst") @db.Date
+
+  /// 1 or 2 (step1/step2)
+  step Int @map("step") @db.SmallInt
+
+  /// step1: P1~P6, step2: D-A/D-B/D-C
+  resultCode String @map("result_code")
+
+  count Int @default(0) @map("count")
+
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@id([dateKst, step, resultCode])
+  @@index([dateKst], map: "idx_nbti_type_stats_date_kst")
+  @@map("nbti_type_stats")
+}
+
+model NbtiHourlyStat {
+  dateKst DateTime @map("date_kst") @db.Date
+  hourKst Int      @map("hour_kst") @db.SmallInt
+
+  count Int @default(0) @map("count")
+
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@id([dateKst, hourKst])
+  @@index([dateKst], map: "idx_nbti_hourly_stats_date_kst")
+  @@map("nbti_hourly_stats")
+}
